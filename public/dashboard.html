@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard — ServerGUI</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="/public/css/style.css" rel="stylesheet">
+</head>
+<body>
+  <!-- Sidebar -->
+  <nav class="sidebar" id="sidebar">
+    <a class="sidebar-logo" href="/">
+      <i class="bi bi-terminal-fill logo-icon"></i>
+      <span class="logo-text">ServerGUI</span>
+    </a>
+    <div class="sidebar-nav">
+      <a href="/" class="nav-item active"><i class="bi bi-speedometer2"></i> Dashboard</a>
+      <a href="/terminal" class="nav-item"><i class="bi bi-terminal"></i> Terminal</a>
+      <a href="/containers" class="nav-item"><i class="bi bi-boxes"></i> Containers</a>
+      <a href="/stats" class="nav-item"><i class="bi bi-bar-chart-line"></i> Stats</a>
+    </div>
+    <div class="sidebar-footer">
+      <form method="POST" action="/logout" style="margin:0">
+        <button type="submit" class="nav-item" style="width:100%;background:none;border:none;cursor:pointer;text-align:left;">
+          <i class="bi bi-box-arrow-left"></i> Logout
+        </button>
+      </form>
+    </div>
+  </nav>
+
+  <!-- Main -->
+  <div class="main-content">
+    <div class="topbar">
+      <h1><i class="bi bi-speedometer2" style="color:var(--accent-blue);margin-right:0.5rem"></i>Dashboard</h1>
+      <div class="topbar-right">
+        <span class="username" id="hostname-label">Loading…</span>
+      </div>
+    </div>
+
+    <div class="page-body">
+      <!-- Stat widgets row -->
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:1rem;margin-bottom:1.5rem">
+        <div class="stat-card">
+          <div class="stat-label"><i class="bi bi-cpu" style="margin-right:0.3rem"></i>CPU Load</div>
+          <div class="stat-value" id="cpu-val">—</div>
+          <div class="progress"><div class="progress-bar progress-bar-blue" id="cpu-bar" style="width:0%"></div></div>
+          <div class="stat-sub" id="cpu-cores">— cores</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label"><i class="bi bi-memory" style="margin-right:0.3rem"></i>Memory</div>
+          <div class="stat-value" id="mem-val">—</div>
+          <div class="progress"><div class="progress-bar progress-bar-green" id="mem-bar" style="width:0%"></div></div>
+          <div class="stat-sub" id="mem-sub">—</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label"><i class="bi bi-hdd" style="margin-right:0.3rem"></i>Disk (root)</div>
+          <div class="stat-value" id="disk-val">—</div>
+          <div class="progress"><div class="progress-bar progress-bar-orange" id="disk-bar" style="width:0%"></div></div>
+          <div class="stat-sub" id="disk-sub">—</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label"><i class="bi bi-clock" style="margin-right:0.3rem"></i>Uptime</div>
+          <div class="stat-value" id="uptime-val">—</div>
+          <div class="stat-sub" id="platform-val">—</div>
+        </div>
+      </div>
+
+      <!-- Docker summary -->
+      <div class="card" style="margin-bottom:1.5rem">
+        <div class="card-header"><i class="bi bi-boxes"></i> Docker Containers</div>
+        <div class="card-body">
+          <div id="docker-summary" style="color:var(--text-secondary);font-size:0.875rem">Loading…</div>
+        </div>
+      </div>
+
+      <!-- Quick links -->
+      <div class="card">
+        <div class="card-header"><i class="bi bi-lightning-charge"></i> Quick Access</div>
+        <div class="card-body" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:0.75rem">
+          <a href="/terminal" style="text-decoration:none;background:var(--bg-tertiary);border:1px solid var(--border-color);border-radius:8px;padding:1rem;display:flex;flex-direction:column;align-items:center;gap:0.5rem;color:var(--text-primary);transition:border-color 0.15s" onmouseover="this.style.borderColor='var(--accent-blue)'" onmouseout="this.style.borderColor='var(--border-color)'">
+            <i class="bi bi-terminal" style="font-size:1.5rem;color:var(--accent-blue)"></i>
+            <span style="font-size:0.875rem;font-weight:500">Terminal</span>
+          </a>
+          <a href="/containers" style="text-decoration:none;background:var(--bg-tertiary);border:1px solid var(--border-color);border-radius:8px;padding:1rem;display:flex;flex-direction:column;align-items:center;gap:0.5rem;color:var(--text-primary);transition:border-color 0.15s" onmouseover="this.style.borderColor='var(--accent-green)'" onmouseout="this.style.borderColor='var(--border-color)'">
+            <i class="bi bi-boxes" style="font-size:1.5rem;color:var(--accent-green)"></i>
+            <span style="font-size:0.875rem;font-weight:500">Containers</span>
+          </a>
+          <a href="/stats" style="text-decoration:none;background:var(--bg-tertiary);border:1px solid var(--border-color);border-radius:8px;padding:1rem;display:flex;flex-direction:column;align-items:center;gap:0.5rem;color:var(--text-primary);transition:border-color 0.15s" onmouseover="this.style.borderColor='var(--accent-orange)'" onmouseout="this.style.borderColor='var(--border-color)'">
+            <i class="bi bi-bar-chart-line" style="font-size:1.5rem;color:var(--accent-orange)"></i>
+            <span style="font-size:0.875rem;font-weight:500">Stats</span>
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function fmt(bytes) {
+      if (bytes >= 1e9) return (bytes/1e9).toFixed(1) + ' GB';
+      if (bytes >= 1e6) return (bytes/1e6).toFixed(1) + ' MB';
+      return (bytes/1e3).toFixed(0) + ' KB';
+    }
+    function fmtUptime(s) {
+      const d = Math.floor(s/86400), h = Math.floor((s%86400)/3600), m = Math.floor((s%3600)/60);
+      if (d > 0) return `${d}d ${h}h ${m}m`;
+      if (h > 0) return `${h}h ${m}m`;
+      return `${m}m`;
+    }
+
+    async function loadStats() {
+      try {
+        const r = await fetch('/api/stats');
+        if (!r.ok) return;
+        const d = await r.json();
+        document.getElementById('hostname-label').textContent = d.hostname || '';
+        document.getElementById('cpu-val').textContent = d.cpu.load + '%';
+        document.getElementById('cpu-bar').style.width = d.cpu.load + '%';
+        document.getElementById('cpu-bar').style.background = d.cpu.load > 80 ? 'var(--accent-red)' : 'var(--accent-blue)';
+        document.getElementById('cpu-cores').textContent = d.cpu.cores + ' cores';
+        document.getElementById('mem-val').textContent = d.memory.percent + '%';
+        document.getElementById('mem-bar').style.width = d.memory.percent + '%';
+        document.getElementById('mem-sub').textContent = fmt(d.memory.used) + ' / ' + fmt(d.memory.total);
+        const root = d.disk.find(x => x.mount === '/') || d.disk[0];
+        if (root) {
+          document.getElementById('disk-val').textContent = root.percent + '%';
+          document.getElementById('disk-bar').style.width = root.percent + '%';
+          document.getElementById('disk-sub').textContent = fmt(root.used) + ' / ' + fmt(root.size);
+        }
+        document.getElementById('uptime-val').textContent = fmtUptime(d.uptime);
+        document.getElementById('platform-val').textContent = d.platform + ' ' + d.arch;
+      } catch {}
+    }
+
+    async function loadDocker() {
+      try {
+        const r = await fetch('/api/docker/containers');
+        const d = await r.json();
+        const el = document.getElementById('docker-summary');
+        if (!d.available) {
+          el.innerHTML = '<span style="color:var(--accent-orange)"><i class="bi bi-exclamation-triangle"></i> Docker unavailable — enable Privileged Mode on Render</span>';
+          return;
+        }
+        const running = d.containers.filter(c => c.State === 'running').length;
+        const total = d.containers.length;
+        el.innerHTML = `<span style="color:var(--accent-green);font-weight:600">${running}</span> running &nbsp;·&nbsp; <span style="color:var(--text-secondary)">${total - running}</span> stopped &nbsp;·&nbsp; <a href="/containers" style="color:var(--accent-blue)">View all →</a>`;
+      } catch {
+        document.getElementById('docker-summary').textContent = 'Unable to reach Docker API.';
+      }
+    }
+
+    loadStats();
+    loadDocker();
+    setInterval(loadStats, 5000);
+    setInterval(loadDocker, 10000);
+  </script>
+</body>
+</html>

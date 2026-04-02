@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stats — ServerGUI</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="/public/css/style.css" rel="stylesheet">
+  <style>
+    canvas { max-height: 120px; }
+    .metric-row { display:flex; justify-content:space-between; align-items:center; margin-bottom:0.5rem; font-size:0.875rem; }
+    .metric-label { color:var(--text-secondary); }
+    .metric-value { font-weight:600; color:var(--text-primary); font-family:monospace; }
+    .section-title { font-size:0.8125rem; font-weight:600; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.05em; margin-bottom:0.75rem; }
+  </style>
+</head>
+<body>
+  <nav class="sidebar">
+    <a class="sidebar-logo" href="/"><i class="bi bi-terminal-fill logo-icon"></i><span class="logo-text">ServerGUI</span></a>
+    <div class="sidebar-nav">
+      <a href="/" class="nav-item"><i class="bi bi-speedometer2"></i> Dashboard</a>
+      <a href="/terminal" class="nav-item"><i class="bi bi-terminal"></i> Terminal</a>
+      <a href="/containers" class="nav-item"><i class="bi bi-boxes"></i> Containers</a>
+      <a href="/stats" class="nav-item active"><i class="bi bi-bar-chart-line"></i> Stats</a>
+    </div>
+    <div class="sidebar-footer">
+      <form method="POST" action="/logout" style="margin:0">
+        <button type="submit" class="nav-item" style="width:100%;background:none;border:none;cursor:pointer;text-align:left;">
+          <i class="bi bi-box-arrow-left"></i> Logout
+        </button>
+      </form>
+    </div>
+  </nav>
+
+  <div class="main-content">
+    <div class="topbar">
+      <h1><i class="bi bi-bar-chart-line" style="color:var(--accent-blue);margin-right:0.5rem"></i>Stats</h1>
+      <div class="topbar-right">
+        <span style="font-size:0.8125rem;color:var(--text-secondary)" id="last-updated">—</span>
+      </div>
+    </div>
+
+    <div class="page-body">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:1rem">
+
+        <!-- CPU -->
+        <div class="card">
+          <div class="card-header"><i class="bi bi-cpu"></i> CPU</div>
+          <div class="card-body">
+            <div class="metric-row">
+              <span class="metric-label">Load</span>
+              <span class="metric-value" id="cpu-load">—</span>
+            </div>
+            <div class="progress" style="margin-bottom:1rem">
+              <div class="progress-bar progress-bar-blue" id="cpu-prog" style="width:0%"></div>
+            </div>
+            <canvas id="cpu-chart"></canvas>
+            <div class="metric-row" style="margin-top:0.75rem">
+              <span class="metric-label">Cores</span>
+              <span class="metric-value" id="cpu-cores">—</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Memory -->
+        <div class="card">
+          <div class="card-header"><i class="bi bi-memory"></i> Memory</div>
+          <div class="card-body">
+            <div class="metric-row">
+              <span class="metric-label">Used</span>
+              <span class="metric-value" id="mem-used">—</span>
+            </div>
+            <div class="progress" style="margin-bottom:0.5rem">
+              <div class="progress-bar progress-bar-green" id="mem-prog" style="width:0%"></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-size:0.75rem;color:var(--text-secondary);margin-bottom:1rem">
+              <span id="mem-free-label">Free: —</span>
+              <span id="mem-total-label">Total: —</span>
+            </div>
+            <canvas id="mem-chart"></canvas>
+          </div>
+        </div>
+
+        <!-- Disk -->
+        <div class="card">
+          <div class="card-header"><i class="bi bi-hdd"></i> Disk</div>
+          <div class="card-body" id="disk-body">
+            <div style="color:var(--text-secondary)">Loading…</div>
+          </div>
+        </div>
+
+        <!-- Network -->
+        <div class="card">
+          <div class="card-header"><i class="bi bi-wifi"></i> Network</div>
+          <div class="card-body" id="net-body">
+            <div style="color:var(--text-secondary)">Loading…</div>
+          </div>
+        </div>
+
+        <!-- System Info -->
+        <div class="card">
+          <div class="card-header"><i class="bi bi-info-circle"></i> System</div>
+          <div class="card-body">
+            <div class="metric-row"><span class="metric-label">Hostname</span><span class="metric-value" id="sys-host">—</span></div>
+            <div class="metric-row"><span class="metric-label">Platform</span><span class="metric-value" id="sys-platform">—</span></div>
+            <div class="metric-row"><span class="metric-label">Architecture</span><span class="metric-value" id="sys-arch">—</span></div>
+            <div class="metric-row"><span class="metric-label">Uptime</span><span class="metric-value" id="sys-uptime">—</span></div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script>
+    function fmt(b) {
+      if (b >= 1e9) return (b/1e9).toFixed(2) + ' GB';
+      if (b >= 1e6) return (b/1e6).toFixed(1) + ' MB';
+      return (b/1e3).toFixed(0) + ' KB';
+    }
+    function fmtUptime(s) {
+      const d=Math.floor(s/86400), h=Math.floor((s%86400)/3600), m=Math.floor((s%3600)/60);
+      return d > 0 ? `${d}d ${h}h ${m}m` : h > 0 ? `${h}h ${m}m` : `${m}m`;
+    }
+
+    const MAX_POINTS = 30;
+    const cpuHistory = [];
+    const memHistory = [];
+
+    function makeChart(ctx, color, label) {
+      return new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: Array(MAX_POINTS).fill(''),
+          datasets: [{ label, data: Array(MAX_POINTS).fill(null), borderColor: color, backgroundColor: color + '22', fill: true, tension: 0.4, pointRadius: 0, borderWidth: 2 }]
+        },
+        options: {
+          animation: false,
+          scales: {
+            x: { display: false },
+            y: { display: true, min: 0, max: 100, ticks: { color: '#8b949e', font: { size: 10 } }, grid: { color: '#21262d' } }
+          },
+          plugins: { legend: { display: false } },
+          responsive: true,
+          maintainAspectRatio: false,
+        }
+      });
+    }
+
+    const cpuChart = makeChart(document.getElementById('cpu-chart').getContext('2d'), '#58a6ff', 'CPU %');
+    const memChart = makeChart(document.getElementById('mem-chart').getContext('2d'), '#3fb950', 'Mem %');
+
+    function pushChart(chart, val) {
+      chart.data.datasets[0].data.push(val);
+      if (chart.data.datasets[0].data.length > MAX_POINTS) chart.data.datasets[0].data.shift();
+      chart.update('none');
+    }
+
+    async function loadStats() {
+      try {
+        const r = await fetch('/api/stats');
+        if (!r.ok) return;
+        const d = await r.json();
+
+        document.getElementById('last-updated').textContent = 'Updated ' + new Date().toLocaleTimeString();
+
+        // CPU
+        document.getElementById('cpu-load').textContent = d.cpu.load + '%';
+        document.getElementById('cpu-prog').style.width = d.cpu.load + '%';
+        document.getElementById('cpu-cores').textContent = d.cpu.cores;
+        pushChart(cpuChart, d.cpu.load);
+
+        // Memory
+        document.getElementById('mem-used').textContent = fmt(d.memory.used) + ' (' + d.memory.percent + '%)';
+        document.getElementById('mem-prog').style.width = d.memory.percent + '%';
+        document.getElementById('mem-free-label').textContent = 'Free: ' + fmt(d.memory.free);
+        document.getElementById('mem-total-label').textContent = 'Total: ' + fmt(d.memory.total);
+        pushChart(memChart, d.memory.percent);
+
+        // Disk
+        document.getElementById('disk-body').innerHTML = d.disk.map(disk => `
+          <div style="margin-bottom:1rem">
+            <div class="metric-row">
+              <span class="metric-label">${disk.mount}</span>
+              <span class="metric-value">${disk.percent}%</span>
+            </div>
+            <div class="progress" style="margin-bottom:0.25rem">
+              <div class="progress-bar ${disk.percent > 85 ? 'progress-bar-red' : 'progress-bar-orange'}" style="width:${disk.percent}%"></div>
+            </div>
+            <div style="font-size:0.75rem;color:var(--text-secondary)">${fmt(disk.used)} used / ${fmt(disk.size)}</div>
+          </div>`).join('');
+
+        // Network
+        document.getElementById('net-body').innerHTML = d.network.filter(n => n.iface !== 'lo').map(n => `
+          <div style="margin-bottom:0.75rem">
+            <div class="section-title">${n.iface}</div>
+            <div class="metric-row"><span class="metric-label">↓ RX</span><span class="metric-value">${fmt(n.rx_bytes)}</span></div>
+            <div class="metric-row"><span class="metric-label">↑ TX</span><span class="metric-value">${fmt(n.tx_bytes)}</span></div>
+            ${n.rx_sec > 0 || n.tx_sec > 0 ? `<div class="metric-row"><span class="metric-label">Speed</span><span class="metric-value">↓${fmt(n.rx_sec)}/s ↑${fmt(n.tx_sec)}/s</span></div>` : ''}
+          </div>`).join('') || '<div style="color:var(--text-secondary)">No network interfaces</div>';
+
+        // System
+        document.getElementById('sys-host').textContent = d.hostname;
+        document.getElementById('sys-platform').textContent = d.platform;
+        document.getElementById('sys-arch').textContent = d.arch;
+        document.getElementById('sys-uptime').textContent = fmtUptime(d.uptime);
+
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    loadStats();
+    setInterval(loadStats, 5000);
+  </script>
+</body>
+</html>

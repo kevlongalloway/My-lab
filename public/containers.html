@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Containers — ServerGUI</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="/public/css/style.css" rel="stylesheet">
+  <style>
+    .tag { display:inline-block;background:var(--bg-tertiary);border:1px solid var(--border-color);border-radius:4px;padding:0.1rem 0.4rem;font-size:0.7rem;color:var(--text-secondary);font-family:monospace; }
+  </style>
+</head>
+<body>
+  <nav class="sidebar">
+    <a class="sidebar-logo" href="/"><i class="bi bi-terminal-fill logo-icon"></i><span class="logo-text">ServerGUI</span></a>
+    <div class="sidebar-nav">
+      <a href="/" class="nav-item"><i class="bi bi-speedometer2"></i> Dashboard</a>
+      <a href="/terminal" class="nav-item"><i class="bi bi-terminal"></i> Terminal</a>
+      <a href="/containers" class="nav-item active"><i class="bi bi-boxes"></i> Containers</a>
+      <a href="/stats" class="nav-item"><i class="bi bi-bar-chart-line"></i> Stats</a>
+    </div>
+    <div class="sidebar-footer">
+      <form method="POST" action="/logout" style="margin:0">
+        <button type="submit" class="nav-item" style="width:100%;background:none;border:none;cursor:pointer;text-align:left;">
+          <i class="bi bi-box-arrow-left"></i> Logout
+        </button>
+      </form>
+    </div>
+  </nav>
+
+  <div class="main-content">
+    <div class="topbar">
+      <h1><i class="bi bi-boxes" style="color:var(--accent-blue);margin-right:0.5rem"></i>Containers</h1>
+      <div class="topbar-right">
+        <button onclick="openRunModal()" class="btn-primary-dark" style="font-size:0.8125rem;padding:0.375rem 0.75rem">
+          <i class="bi bi-plus-lg"></i> Run Container
+        </button>
+        <button onclick="loadContainers()" class="btn-sm-icon" title="Refresh"><i class="bi bi-arrow-clockwise"></i></button>
+      </div>
+    </div>
+
+    <div class="page-body">
+      <!-- Containers table -->
+      <div class="card" style="margin-bottom:1rem">
+        <div class="card-header"><i class="bi bi-boxes"></i> All Containers</div>
+        <div id="containers-wrap" style="overflow-x:auto">
+          <div style="padding:1.25rem;color:var(--text-secondary)">Loading…</div>
+        </div>
+      </div>
+
+      <!-- Images table -->
+      <div class="card">
+        <div class="card-header"><i class="bi bi-layers"></i> Images</div>
+        <div id="images-wrap" style="overflow-x:auto">
+          <div style="padding:1.25rem;color:var(--text-secondary)">Loading…</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Logs modal -->
+  <div class="modal-overlay" id="logs-modal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <span><i class="bi bi-file-text" style="color:var(--accent-blue);margin-right:0.5rem"></i>Container Logs — <span id="logs-title"></span></span>
+        <button class="modal-close" onclick="closeLogs()"><i class="bi bi-x-lg"></i></button>
+      </div>
+      <div class="modal-body">
+        <div class="log-output" id="log-output"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Run container modal -->
+  <div class="modal-overlay" id="run-modal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <span><i class="bi bi-play-circle" style="color:var(--accent-green);margin-right:0.5rem"></i>Run New Container</span>
+        <button class="modal-close" onclick="closeRunModal()"><i class="bi bi-x-lg"></i></button>
+      </div>
+      <div class="modal-body">
+        <div style="display:flex;flex-direction:column;gap:0.75rem">
+          <div>
+            <label class="form-label-dark">Image *</label>
+            <input class="form-control-dark" id="run-image" placeholder="e.g. nginx:latest">
+          </div>
+          <div>
+            <label class="form-label-dark">Name (optional)</label>
+            <input class="form-control-dark" id="run-name" placeholder="e.g. my-nginx">
+          </div>
+          <div>
+            <label class="form-label-dark">Port Bindings (one per line, host:container)</label>
+            <textarea class="form-control-dark" id="run-ports" rows="3" placeholder="8080:80&#10;443:443"></textarea>
+          </div>
+          <div>
+            <label class="form-label-dark">Environment Variables (one per line, KEY=VALUE)</label>
+            <textarea class="form-control-dark" id="run-env" rows="3" placeholder="MY_VAR=hello"></textarea>
+          </div>
+          <div>
+            <label class="form-label-dark">Command (optional)</label>
+            <input class="form-control-dark" id="run-cmd" placeholder="e.g. bash -c 'echo hello'">
+          </div>
+          <div id="run-error" style="color:var(--accent-red);font-size:0.8125rem;display:none"></div>
+          <button onclick="runContainer()" class="btn-primary-dark">
+            <i class="bi bi-play-circle"></i> Run
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/socket.io/client-dist/socket.io.min.js"></script>
+  <script>
+    let logSocket = null;
+
+    async function api(method, path, body) {
+      const opts = { method, headers: { 'Content-Type': 'application/json' } };
+      if (body) opts.body = JSON.stringify(body);
+      const r = await fetch('/api/docker' + path, opts);
+      return r.json();
+    }
+
+    function stateClass(state) {
+      if (state === 'running') return 'badge-running';
+      if (state === 'paused') return 'badge-paused';
+      return 'badge-stopped';
+    }
+    function stateDot(state) {
+      if (state === 'running') return 'dot-green';
+      if (state === 'paused') return 'dot-orange';
+      return 'dot-red';
+    }
+
+    function shortId(id) { return id.substring(0, 12); }
+    function shortName(names) {
+      if (!names || !names.length) return '—';
+      return names[0].replace(/^\//, '');
+    }
+    function fmtPorts(ports) {
+      if (!ports || !ports.length) return '—';
+      return ports.filter(p => p.PublicPort).map(p => `${p.PublicPort}→${p.PrivatePort}`).join(', ') || '—';
+    }
+    function fmtImage(img) { return img.length > 40 ? img.substring(0, 40) + '…' : img; }
+
+    async function loadContainers() {
+      const wrap = document.getElementById('containers-wrap');
+      const d = await api('GET', '/containers').catch(() => null);
+      if (!d || !d.available) {
+        wrap.innerHTML = `<div style="padding:1.25rem;color:var(--accent-orange)"><i class="bi bi-exclamation-triangle"></i> ${d ? d.error : 'Request failed'}</div>`;
+        return;
+      }
+      if (!d.containers.length) {
+        wrap.innerHTML = '<div style="padding:1.25rem;color:var(--text-secondary)">No containers found.</div>';
+        return;
+      }
+      wrap.innerHTML = `<table class="data-table">
+        <thead><tr>
+          <th>Name</th><th>Image</th><th>Status</th><th>Ports</th><th>ID</th><th>Actions</th>
+        </tr></thead>
+        <tbody>
+          ${d.containers.map(c => `
+            <tr>
+              <td><strong>${shortName(c.Names)}</strong></td>
+              <td><span class="tag">${fmtImage(c.Image)}</span></td>
+              <td><span class="status-badge ${stateClass(c.State)}">
+                <span class="status-dot ${stateDot(c.State)}"></span>${c.State}
+              </span></td>
+              <td style="font-size:0.8rem;color:var(--text-secondary)">${fmtPorts(c.Ports)}</td>
+              <td style="font-family:monospace;font-size:0.8rem;color:var(--text-secondary)">${shortId(c.Id)}</td>
+              <td>
+                ${c.State !== 'running' ? `<button onclick="startContainer('${c.Id}')" class="btn-sm-icon btn-success-sm" title="Start"><i class="bi bi-play-fill"></i></button>` : ''}
+                ${c.State === 'running' ? `<button onclick="stopContainer('${c.Id}')" class="btn-sm-icon" title="Stop"><i class="bi bi-stop-fill"></i></button>` : ''}
+                <button onclick="viewLogs('${c.Id}','${shortName(c.Names)}')" class="btn-sm-icon" title="Logs"><i class="bi bi-file-text"></i></button>
+                <button onclick="removeContainer('${c.Id}')" class="btn-sm-icon btn-danger-sm" title="Remove"><i class="bi bi-trash3"></i></button>
+              </td>
+            </tr>`).join('')}
+        </tbody>
+      </table>`;
+    }
+
+    async function loadImages() {
+      const wrap = document.getElementById('images-wrap');
+      const d = await api('GET', '/images').catch(() => null);
+      if (!d || !d.available) {
+        wrap.innerHTML = `<div style="padding:1.25rem;color:var(--accent-orange)"><i class="bi bi-exclamation-triangle"></i> ${d ? d.error : 'Request failed'}</div>`;
+        return;
+      }
+      if (!d.images.length) {
+        wrap.innerHTML = '<div style="padding:1.25rem;color:var(--text-secondary)">No images found.</div>';
+        return;
+      }
+      function fmtSize(b) { return b >= 1e9 ? (b/1e9).toFixed(1)+'GB' : (b/1e6).toFixed(0)+'MB'; }
+      function imgTags(t) { return t && t.length ? t.join(', ') : '<none>'; }
+      wrap.innerHTML = `<table class="data-table">
+        <thead><tr><th>Tags</th><th>ID</th><th>Size</th></tr></thead>
+        <tbody>${d.images.map(img => `
+          <tr>
+            <td>${imgTags(img.RepoTags)}</td>
+            <td style="font-family:monospace;font-size:0.8rem;color:var(--text-secondary)">${shortId(img.Id.replace('sha256:',''))}</td>
+            <td style="color:var(--text-secondary);font-size:0.8rem">${fmtSize(img.Size)}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>`;
+    }
+
+    async function startContainer(id) {
+      await api('POST', `/containers/${id}/start`);
+      loadContainers();
+    }
+    async function stopContainer(id) {
+      await api('POST', `/containers/${id}/stop`);
+      loadContainers();
+    }
+    async function removeContainer(id) {
+      if (!confirm('Remove this container?')) return;
+      await api('DELETE', `/containers/${id}`);
+      loadContainers();
+    }
+
+    function viewLogs(id, name) {
+      document.getElementById('logs-title').textContent = name;
+      document.getElementById('log-output').textContent = 'Loading logs…';
+      document.getElementById('logs-modal').classList.add('open');
+
+      if (logSocket) { logSocket.emit('unsubscribe'); logSocket.disconnect(); }
+      logSocket = io('/docker-logs', { transports: ['websocket'] });
+      logSocket.on('connect', () => logSocket.emit('subscribe', id));
+      logSocket.on('log', (data) => {
+        const el = document.getElementById('log-output');
+        if (el.textContent === 'Loading logs…') el.textContent = '';
+        el.textContent += data;
+        el.scrollTop = el.scrollHeight;
+      });
+      logSocket.on('error', (e) => {
+        document.getElementById('log-output').textContent = 'Error: ' + e;
+      });
+    }
+
+    function closeLogs() {
+      document.getElementById('logs-modal').classList.remove('open');
+      if (logSocket) { logSocket.emit('unsubscribe'); logSocket.disconnect(); logSocket = null; }
+    }
+
+    function openRunModal() { document.getElementById('run-modal').classList.add('open'); }
+    function closeRunModal() { document.getElementById('run-modal').classList.remove('open'); }
+
+    async function runContainer() {
+      const image = document.getElementById('run-image').value.trim();
+      const name = document.getElementById('run-name').value.trim();
+      const portsRaw = document.getElementById('run-ports').value.trim();
+      const envRaw = document.getElementById('run-env').value.trim();
+      const cmd = document.getElementById('run-cmd').value.trim();
+      const errEl = document.getElementById('run-error');
+
+      if (!image) { errEl.textContent = 'Image is required.'; errEl.style.display = ''; return; }
+      errEl.style.display = 'none';
+
+      const ports = portsRaw ? portsRaw.split('\n').map(s => s.trim()).filter(Boolean) : [];
+      const env = envRaw ? envRaw.split('\n').map(s => s.trim()).filter(Boolean) : [];
+
+      const d = await api('POST', '/containers/run', { image, name: name || undefined, ports, env, cmd: cmd || undefined }).catch(e => ({ error: e.message }));
+      if (d.error) { errEl.textContent = d.error; errEl.style.display = ''; return; }
+      closeRunModal();
+      loadContainers();
+    }
+
+    // Close modals on overlay click
+    document.getElementById('logs-modal').addEventListener('click', e => { if (e.target === e.currentTarget) closeLogs(); });
+    document.getElementById('run-modal').addEventListener('click', e => { if (e.target === e.currentTarget) closeRunModal(); });
+
+    loadContainers();
+    loadImages();
+  </script>
+</body>
+</html>

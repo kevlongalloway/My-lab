@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: linux-server-gui
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 3000
+      - key: ADMIN_USERNAME
+        sync: false   # Set this in the Render dashboard (keep secret)
+      - key: ADMIN_PASSWORD
+        sync: false   # Set this in the Render dashboard (keep secret)
+      - key: SESSION_SECRET
+        generateValue: true   # Render auto-generates a secure random value
