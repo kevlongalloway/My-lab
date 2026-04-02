@@ -2,7 +2,10 @@
 set -e
 
 echo "[start.sh] Starting Docker daemon..."
-dockerd &
+# --iptables=false: required on Render and other restricted container environments
+# where the kernel denies iptables/nf_tables manipulation.
+# Containers will run with --network=host; port bindings still work via host networking.
+dockerd --iptables=false --ip-masq=false &
 
 echo "[start.sh] Waiting for Docker daemon to be ready..."
 timeout 30 sh -c 'until docker info > /dev/null 2>&1; do sleep 1; done' \

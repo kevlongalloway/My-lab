@@ -106,13 +106,21 @@ router.post('/containers/run', async (req, res) => {
       }
     }
 
+    // On Render (and other restricted DinD environments) iptables is disabled,
+    // so bridge networking and PortBindings don't work. Use host networking instead.
+    const useHostNetwork = process.env.DOCKER_USE_HOST_NETWORK !== 'false';
+    const networkMode = useHostNetwork ? 'host' : 'bridge';
+
     const container = await d.createContainer({
       Image: image,
       name: name || undefined,
       Env: env || [],
       Cmd: cmd ? cmd.split(' ') : undefined,
-      ExposedPorts,
-      HostConfig: { PortBindings },
+      ExposedPorts: networkMode === 'bridge' ? ExposedPorts : undefined,
+      HostConfig: {
+        NetworkMode: networkMode,
+        PortBindings: networkMode === 'bridge' ? PortBindings : undefined,
+      },
     });
     await container.start();
     res.json({ success: true, id: container.id });
